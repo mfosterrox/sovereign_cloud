@@ -29,33 +29,38 @@
   ansible.builtin.pause:
     seconds: "{{ ocp4_workload_olm_aggregation_informer_wait_seconds | int }}"
 
-- name: List ClusterRoles that still aggregate SSP, COO, or RHACS permissions
-  ansible.builtin.command:
-    argv:
-    - python3
-    - "{{ role_path }}/files/unsafe_olm_roles.py"
-  register: r_unsafe_rhacs_roles
-  changed_when: false
+- name: Read OLM-managed ClusterRoles
+  kubernetes.core.k8s_info:
+    api_version: rbac.authorization.k8s.io/v1
+    kind: ClusterRole
+    label_selectors:
+    - olm.managed=true
+  register: r_olm_roles
 
 - name: Remove admin and edit aggregation labels from SSP, COO, and RHACS ClusterRoles
-  ansible.builtin.command:
-    argv:
-    - python3
-    - "{{ role_path }}/files/unsafe_olm_roles.py"
-    - --clear
-  when: r_unsafe_rhacs_roles.stdout | length > 0
-  changed_when: true
+  kubernetes.core.k8s_json_patch:
+    api_version: rbac.authorization.k8s.io/v1
+    kind: ClusterRole
+    name: "{{ item.name }}"
+    patch:
+    - op: remove
+      path: "/metadata/labels/{{ item.label | replace('/', '~1') }}"
+  loop: "{{ r_olm_roles.resources | default([]) | unsafe_olm_role_labels }}"
+  loop_control:
+    label: "{{ item.name }}"
 
 - name: Wait until SSP, COO, and RHACS ClusterRoles are no longer aggregated
-  ansible.builtin.command:
-    argv:
-    - python3
-    - "{{ role_path }}/files/unsafe_olm_roles.py"
-  register: r_unsafe_rhacs_roles_cleared
-  changed_when: false
+  kubernetes.core.k8s_info:
+    api_version: rbac.authorization.k8s.io/v1
+    kind: ClusterRole
+    label_selectors:
+    - olm.managed=true
+  register: r_olm_roles_cleared
   retries: 12
   delay: 5
-  until: r_unsafe_rhacs_roles_cleared.stdout | trim | length == 0
+  until: >-
+    (r_olm_roles_cleared.resources | default([]) | unsafe_olm_role_labels)
+    | length == 0
 
 - name: Read Central and SecuredCluster
   kubernetes.core.k8s_info:
