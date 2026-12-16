@@ -29,38 +29,23 @@
   ansible.builtin.pause:
     seconds: "{{ ocp4_workload_olm_aggregation_informer_wait_seconds | int }}"
 
-- name: Read OLM-managed ClusterRoles
-  kubernetes.core.k8s_info:
-    api_version: rbac.authorization.k8s.io/v1
-    kind: ClusterRole
-    label_selectors:
-    - olm.managed=true
-  register: r_olm_roles
+- name: Clear the aggregation check for this pass
+  ansible.builtin.set_fact:
+    _olm_labels_clear: false
 
-- name: Remove admin and edit aggregation labels from SSP, COO, and RHACS ClusterRoles
-  kubernetes.core.k8s_json_patch:
-    api_version: rbac.authorization.k8s.io/v1
-    kind: ClusterRole
-    name: "{{ item.name }}"
-    patch:
-    - op: remove
-      path: "/metadata/labels/{{ item.label | replace('/', '~1') }}"
-  loop: "{{ r_olm_roles.resources | default([]) | unsafe_olm_role_labels }}"
+- name: Remove leftover SSP, COO, and RHACS aggregation labels
+  ansible.builtin.include_tasks: sweep.yml
+  loop: "{{ range(0, 12) | list }}"
   loop_control:
-    label: "{{ item.name }}"
+    label: "attempt {{ item + 1 }}"
+  when: not (_olm_labels_clear | bool)
 
-- name: Wait until SSP, COO, and RHACS ClusterRoles are no longer aggregated
-  kubernetes.core.k8s_info:
-    api_version: rbac.authorization.k8s.io/v1
-    kind: ClusterRole
-    label_selectors:
-    - olm.managed=true
-  register: r_olm_roles_cleared
-  retries: 12
-  delay: 5
-  until: >-
-    (r_olm_roles_cleared.resources | default([]) | unsafe_olm_role_labels)
-    | length == 0
+- name: Fail if SSP, COO, or RHACS roles are still aggregated
+  ansible.builtin.fail:
+    msg: >-
+      OLMv0 is still aggregating SSP, Cluster Observability, or RHACS
+      permissions into admin or edit.
+  when: not (_olm_labels_clear | bool)
 
 - name: Read Central and SecuredCluster
   kubernetes.core.k8s_info:

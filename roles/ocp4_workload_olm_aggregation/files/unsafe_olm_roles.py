@@ -1,8 +1,14 @@
-"""Find OLM ClusterRoles that still aggregate mutating access for CVE-2026-133354.
+#!/usr/bin/env python3
+"""Print SSP, COO, and RHACS aggregation labels to remove.
 
-The deployer authenticates the kubernetes.core modules directly. This filter
-runs on that result so the role does not call oc, which has no kubeconfig there.
+Reads a JSON list of ClusterRoles on stdin, one object per kubernetes.core
+result. Prints "name<TAB>label" lines. The deployer loads roles with
+include_role, which does not register a role filter plugin, and oc has no
+kubeconfig, so this script only classifies data the task already fetched.
 """
+
+import json
+import sys
 
 AGGREGATE_LABELS = (
     "rbac.authorization.k8s.io/aggregate-to-admin",
@@ -29,7 +35,6 @@ def _exposes_group(rule):
 
 
 def unsafe_olm_role_labels(items):
-    """Return name/label pairs to remove from aggregated SSP, COO, and RHACS roles."""
     if not items:
         return []
     pairs = []
@@ -49,6 +54,14 @@ def unsafe_olm_role_labels(items):
     return pairs
 
 
-class FilterModule:
-    def filters(self):
-        return {"unsafe_olm_role_labels": unsafe_olm_role_labels}
+def main():
+    raw = sys.stdin.read()
+    data = json.loads(raw) if raw.strip() else []
+    if isinstance(data, dict):
+        data = data.get("items") or data.get("resources") or []
+    for pair in unsafe_olm_role_labels(data):
+        print(f"{pair['name']}\t{pair['label']}")
+
+
+if __name__ == "__main__":
+    main()
