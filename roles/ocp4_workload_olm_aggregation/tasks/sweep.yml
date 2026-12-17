@@ -10,8 +10,8 @@
 - name: Classify SSP, COO, and RHACS aggregation labels
   ansible.builtin.command:
     argv:
-      - python3
-      - "{{ role_path }}/files/unsafe_olm_roles.py"
+    - python3
+    - "{{ role_path }}/files/unsafe_olm_roles.py"
     stdin: "{{ r_olm_roles.resources | default([]) | to_json }}"
   register: r_unsafe_labels
   changed_when: false
